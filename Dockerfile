@@ -1,4 +1,4 @@
-FROM maven:3.9-eclipse-temurin-25-alpine AS build
+FROM maven:3.10.0-eclipse-temurin-27-alpine AS build
 
 RUN mkdir /project
 
