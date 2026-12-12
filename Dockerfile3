@@ -1,4 +1,4 @@
-FROM amazoncorretto:21-alpine-jdk
+FROM amazoncorretto:25-alpine-jdk
 LABEL maintainer="hendisantika@yahoo.co.id"
 VOLUME /tmp
 EXPOSE 9000

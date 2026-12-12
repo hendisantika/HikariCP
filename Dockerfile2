@@ -1,4 +1,4 @@
-FROM maven:3.9.6-eclipse-temurin-21-alpine AS build
+FROM maven:3.9-eclipse-temurin-25-alpine AS build
 LABEL authors="hendisantika"
 
 RUN mkdir /project
@@ -19,10 +19,10 @@ RUN echo $GIT_VERSION_HASH > GIT_VERSION_HASH.txt
 
 RUN mvn clean package
 
-#FROM adoptopenjdk/openjdk21:eclipse-temurin-21-alpine
-#FROM bellsoft/liberica-openjdk-debian:21
-#FROM openjdk:21-slim
-FROM amazoncorretto:21-alpine-jdk
+#FROM adoptopenjdk/openjdk25:eclipse-temurin-25-alpine
+#FROM bellsoft/liberica-openjdk-debian:25
+#FROM openjdk:25-slim
+FROM amazoncorretto:25-alpine-jdk
 LABEL maintainer="hendisantika@yahoo.co.id"
 
 RUN mkdir /app

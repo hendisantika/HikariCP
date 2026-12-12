@@ -1,4 +1,4 @@
-FROM bellsoft/liberica-runtime-container:jdk-21-stream-musl as builder
+FROM bellsoft/liberica-runtime-container:jdk-25-stream-musl as builder
 LABEL authors="hendisantika"
 RUN mkdir /project
 COPY . /project/HikariCP
