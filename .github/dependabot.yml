@@ -74,8 +74,8 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
+      # build-stage image; tag suffix carries the JDK version (temurin-25)
       - dependency-name: "maven"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "bellsoft/liberica-runtime-container"
       - dependency-name: "bellsoft/alpaquita-linux-base"
 
