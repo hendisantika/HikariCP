@@ -69,11 +69,15 @@ updates:
     commit-message:
       prefix: "chore(docker)"
     ignore:
-      # Stay on the JDK 25 LTS line; skip major JDK bumps
+      # Stay on the JDK 25 LTS line; skip JDK bumps hidden in image tags
       - dependency-name: "amazoncorretto"
         update-types: ["version-update:semver-major"]
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "bellsoft/liberica-runtime-container"
+      - dependency-name: "bellsoft/alpaquita-linux-base"
 
   # docker-compose services (mysql, nginx)
   - package-ecosystem: docker-compose
