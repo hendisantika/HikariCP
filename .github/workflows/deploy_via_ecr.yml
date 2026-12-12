@@ -1,140 +1,113 @@
 name: Deploy Spring Boot App
+
+# Manual deployment only: pushes the image to Docker Hub & Amazon ECR,
+# then redeploys the container on the target server via SSH.
 on:
-  push:
-    branches:
-      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 env:
-  ENV_GITHUB: ${{ vars.ENV_GITHUB }}
-  IMAGE_TAG: ${{ github.run_number }}
   CONTAINER_NAME: hikaricp
-  REGISTRY: docker.io
-  IMAGE_NAME: ${{ github.actor }}/hikaricp:latest
+  IMAGE_TAG: ${{ github.run_number }}
 
 jobs:
   project-build:
+    name: Build & Test (JDK 25)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           java-version: '25'
           distribution: 'corretto'
+          cache: maven
 
-      - name: Set up the Maven dependencies caching
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2
-          key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
-          restore-keys: ${{ runner.os }}-m2
-
-      - name: Install Maven dependencies
-        run: mvn clean install
-
-      - name: Run tests
-        run: mvn clean --batch-mode --update-snapshots verify
+      - name: Build & run tests
+        run: mvn -B -ntp clean verify
 
   push-to-ecr:
+    name: Build & push image
     runs-on: ubuntu-latest
     needs: project-build
-    env:
-      IMAGE_TAG: ${{ github.run_number }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
-      - name: Log into the Docker Hub
-        uses: docker/login-action@v3
+      - name: Log into Docker Hub
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Scrape build info
-        run: echo "RELEASE_VERSION=${GITHUB_REF#refs/*/}" >> $GITHUB_ENV
-
-      - name: Build and push
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: Dockerfile
-          push: true
-          labels: ${{ steps.meta.outputs.labels }}
-          #          tags: hendisantika/bmi:${{ steps.meta.outputs.tags }}
-          #          tags: ${{ steps.meta.outputs.tags }}
-          #          tags: hendisantika/bmi:latest
-          tags: hendisantika/hikaricp:${{ github.run_number }}
-          build-args: |
-            GIT_VERSION_TAG=${{ env.RELEASE_VERSION }}
-            GIT_COMMIT_MESSAGE=${{ github.event.head_commit.message }}
-            GIT_VERSION_HASH=${{ github.sha }}
-
-      - run: docker build --tag hikaricp:$IMAGE_TAG .
-
-      - name: Push to ECR
-        env:
-          ECR_REGISTRY: ${{ steps.login-pf-aws-ecr.outputs.registry }}
-          ECR_REPOSITORY: ${{secrets.AWS_ECR_REPO}}
-          IMAGE_TAG: ${{ github.run_number }}
-        id: ecr
-        uses: jwalton/gh-ecr-push@v1
-        with:
-          access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          region: ${{ secrets.AWS_REGION }}
-          image: hikaricp:$IMAGE_TAG
-
-  deploy:
-    needs: push-to-ecr
-    name: deploy image
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v3
-
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_REGION }}
 
-      - name: install ssh keys
-        # check this thread to understand why its needed:
-        # <https://stackoverflow.com/a/70447517>
-        run: |
-          install -m 600 -D /dev/null ~/.ssh/id_rsa
-          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
-          ssh-keyscan -H ${{ secrets.SSH_HOST }} > ~/.ssh/known_hosts
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/hikaricp:${{ env.IMAGE_TAG }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/hikaricp:latest
+            ${{ steps.login-ecr.outputs.registry }}/${{ secrets.AWS_ECR_REPO }}:${{ env.IMAGE_TAG }}
+          build-args: |
+            GIT_VERSION_TAG=${{ github.ref_name }}
+            GIT_VERSION_HASH=${{ github.sha }}
+
+  deploy:
+    name: Deploy image
+    runs-on: ubuntu-latest
+    needs: push-to-ecr
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Docker pull & run from github
-        uses: appleboy/ssh-action@master
+      - name: Docker pull & run on server
+        uses: appleboy/ssh-action@v1
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           ECR_REPOSITORY: ${{ secrets.AWS_ECR_REPO }}
-          IMAGE_TAG: ${{ github.run_number }}
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          envs: ECR_REGISTRY, CONTAINER_NAME, IMAGE_TAG
-          allenvs: true
+          envs: ECR_REGISTRY,ECR_REPOSITORY,CONTAINER_NAME,IMAGE_TAG
           script: |
-            docker pull $ECR_REGISTRY/$CONTAINER_NAME:$IMAGE_TAG
+            docker pull $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+            docker stop $CONTAINER_NAME || true
+            docker rm $CONTAINER_NAME || true
             docker system prune -af
-            docker stop hikaricp
-            docker rm hikaricp
-            docker run -d --rm --name hikaricp -p 9001:9001 $ECR_REGISTRY/$CONTAINER_NAME:$IMAGE_TAG
-
+            docker run -d --name $CONTAINER_NAME -p 9001:9001 $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
